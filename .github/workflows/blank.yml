@@ -21,16 +21,17 @@ jobs:
           java-version: '17'
 
       - name: Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
 
-      - name: Platform 34 + Build Tools
-        run: sdkmanager "platforms;android-34" "build-tools;34.0.0" > /dev/null
-
-      - name: Gradle 8.2
+      - name: 同意授權並裝 Platform 34
         run: |
-          wget -q https://services.gradle.org/distributions/gradle-8.2-bin.zip -O /tmp/gradle.zip
-          unzip -q /tmp/gradle.zip -d /opt
-          echo "/opt/gradle-8.2/bin" >> "$GITHUB_PATH"
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager "platforms;android-34" "build-tools;34.0.0" > /dev/null
+
+      - name: 裝 Gradle 8.2
+        uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '8.2'
 
       - name: 編譯 Debug APK
         run: gradle -p WanjieNative assembleDebug --no-daemon --stacktrace
