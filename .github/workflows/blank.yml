@@ -9,10 +9,13 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
+
+      - name: 解開專案 zip
+        run: unzip -q -o "萬界打怪_原生專案_GitHub原始檔.zip"
 
       - name: JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -30,11 +33,11 @@ jobs:
           echo "/opt/gradle-8.2/bin" >> "$GITHUB_PATH"
 
       - name: 編譯 Debug APK
-        run: gradle assembleDebug --no-daemon --stacktrace
+        run: gradle -p WanjieNative assembleDebug --no-daemon --stacktrace
 
-      - name: 上傳 APK（可直接下載）
-        uses: actions/upload-artifact@v4
+      - name: 上傳 APK
+        uses: actions/upload-artifact@v6
         with:
           name: wanjie-native-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: WanjieNative/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
