@@ -46,60 +46,96 @@ jobs:
             -storepass android -alias androiddebugkey \
             | grep -m1 'SHA256:'
 
-      - name: 編譯 Debug APK（固定簽章）
-        run: gradle -p WanjieNative assembleDebug --no-daemon --stacktrace
-
-      - name: 三方指紋核對（APK = keystore = 黃金常數）
+      # HTML 版本來就有兩份，這裡一次編出兩個 APK（包名不同，可同時裝）
+      - name: 編譯兩個 APK（正常版 + 全解鎖測試版）
         run: |
-          APK=WanjieNative/app/build/outputs/apk/debug/app-debug.apk
+          gradle -p WanjieNative assembleNormalDebug assembleFullDebug \
+            --no-daemon --stacktrace
+          ls -l WanjieNative/app/build/outputs/apk/normal/debug/
+          ls -l WanjieNative/app/build/outputs/apk/full/debug/
+
+      - name: 兩個 APK 都核對三方指紋
+        run: |
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort | tail -1)
           test -n "$APKSIGNER"
-          "$APKSIGNER" verify --print-certs "$APK" | tee apk-certs.txt
-
-          SHA=$(grep -m1 'certificate SHA-256' apk-certs.txt \
-                | awk '{print $NF}' | tr -d ':' | tr 'a-f' 'A-F')
+          GOLD=E977831EA730D8CBCB12C8BC73BB72BD3BA75B3094882691AF1353AA32114553
           KEY_SHA=$(LC_ALL=C keytool -list -v \
                 -keystore WanjieNative/app/wanjie.keystore \
                 -storepass android -alias androiddebugkey 2>/dev/null \
                 | grep -m1 'SHA256:' | awk '{print $2}' \
                 | tr -d ':' | tr 'a-f' 'A-F')
-          GOLD=E977831EA730D8CBCB12C8BC73BB72BD3BA75B3094882691AF1353AA32114553
+          test "$KEY_SHA" = "$GOLD"
 
-          echo "APK  : $SHA"
-          echo "KEY  : $KEY_SHA"
-          echo "GOLD : $GOLD"
-          test -n "$SHA"
-          test "$SHA" = "$KEY_SHA"
-          test "$SHA" = "$GOLD"
-          echo "$SHA" > apk-fingerprint.txt
-          echo "✅ 三方一致；這次 APK 一定是用固定 key 簽的"
+          : > apk-certs.txt
+          for V in normal full; do
+            APK="WanjieNative/app/build/outputs/apk/$V/debug/app-$V-debug.apk"
+            test -f "$APK"
+            echo "=== $V ===" >> apk-certs.txt
+            # 各自寫暫存檔再抓，才不會兩輪都抓到 normal 的指紋
+            "$APKSIGNER" verify --print-certs "$APK" > "/tmp/cert-$V.txt"
+            cat "/tmp/cert-$V.txt" >> apk-certs.txt
+            SHA=$(grep -m1 'certificate SHA-256' "/tmp/cert-$V.txt" \
+                  | awk '{print $NF}' | tr -d ':' | tr 'a-f' 'A-F')
+            echo "$V APK : $SHA"
+            test -n "$SHA"
+            test "$SHA" = "$KEY_SHA"
+            test "$SHA" = "$GOLD"
+          done
+          echo "$GOLD" > apk-fingerprint.txt
+          echo "✅ 兩個 APK 都是同一把固定 key 簽的"
 
-      - name: 上傳 Artifact（保留舊習慣）
+      - name: 上傳 Artifact（兩個 APK）
         uses: actions/upload-artifact@v6
         with:
           name: wanjie-native-apk
           path: |
-            WanjieNative/app/build/outputs/apk/debug/app-debug.apk
+            WanjieNative/app/build/outputs/apk/normal/debug/app-normal-debug.apk
+            WanjieNative/app/build/outputs/apk/full/debug/app-full-debug.apk
             apk-certs.txt
             apk-fingerprint.txt
           if-no-files-found: error
 
-      # ── 編譯完「自動發布」：固定 tag，網址永遠不變，手機直接開就能下載 ──
-      - name: 自動發布 Release（固定網址）
+      # ── 舊發包「全部留著」：不覆蓋、不刪除任何既有 asset ──
+      # 1) 每次一個獨立 Release，永久保留該次兩個 APK
+      # 2) 固定網址 wanjie-latest 只「新增」帶 run 號的 asset + 更新說明，
+      #    既有 asset 一個都不刪、不覆蓋，所以歷代 APK 全都在同一頁找得到。
+      - name: 自動發布（舊包全部保留）
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG=wanjie-latest
-          APK=WanjieNative/app/build/outputs/apk/debug/app-debug.apk
-          FP=$(cat apk-fingerprint.txt)
-          NOTES="自動產出 Run #${{ github.run_number }} ・ 憑證指紋 $FP ・ 固定簽章，之後可直接覆蓋安裝不用刪舊檔 ・ 下載下方 app-debug.apk"
-          URL="https://github.com/${{ github.repository }}/releases/tag/$TAG"
+          set -e
+          RUN=${{ github.run_number }}
+          ATTEMPT=${{ github.run_attempt }}
+          # 帶 attempt：同一 run 手動重跑也不會撞 tag／asset，
+          # 因此永遠不需要覆蓋或刪除任何舊檔
+          TAG="wanjie-r${RUN}-${ATTEMPT}"
+          LATEST=wanjie-latest
+          NORMAL="WanjieNative/app/build/outputs/apk/normal/debug/app-normal-debug.apk"
+          FULL="WanjieNative/app/build/outputs/apk/full/debug/app-full-debug.apk"
 
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$APK" apk-certs.txt apk-fingerprint.txt --clobber
-            gh release edit "$TAG" --notes "$NOTES"
+          # 帶 run 號的檔名 → 永不撞名、永不覆蓋、永不刪舊檔
+          # 連憑證檔也帶 run 號，才不會跟上一跑同名而失敗
+          cp "$NORMAL"        "wanjie-normal-r${RUN}-${ATTEMPT}.apk"
+          cp "$FULL"          "wanjie-full-r${RUN}-${ATTEMPT}.apk"
+          cp apk-certs.txt    "apk-certs-r${RUN}-${ATTEMPT}.txt"
+          cp apk-fingerprint.txt "apk-fingerprint-r${RUN}-${ATTEMPT}.txt"
+          A="wanjie-normal-r${RUN}-${ATTEMPT}.apk wanjie-full-r${RUN}-${ATTEMPT}.apk apk-certs-r${RUN}-${ATTEMPT}.txt apk-fingerprint-r${RUN}-${ATTEMPT}.txt"
+
+          FP=$(cat apk-fingerprint.txt)
+          NOTES="Run #$RUN ・ 憑證 $FP ・ 正常版 / 全解鎖測試版各一份 ・ 固定簽章可直接覆蓋安裝 ・ 本次檔案 wanjie-normal-r${RUN}-${ATTEMPT}.apk、wanjie-full-r${RUN}-${ATTEMPT}.apk ・ 舊版全部保留未刪除"
+
+          # ① 獨立 Release：這一份永遠留著
+          gh release create "$TAG" $A \
+            --title "萬界打怪 r$RUN（正常版 + 全解鎖版）" --notes "$NOTES"
+
+          # ② 固定網址：只新增 asset、只改說明，不覆蓋、不刪除
+          if gh release view "$LATEST" >/dev/null 2>&1; then
+            gh release upload "$LATEST" $A
+            gh release edit "$LATEST" --notes "$NOTES"
           else
-            gh release create "$TAG" "$APK" apk-certs.txt apk-fingerprint.txt \
+            gh release create "$LATEST" $A \
               --title "萬界打怪 原生版（最新）" --notes "$NOTES"
           fi
-          echo "✅ 發布完成：$URL"
+
+          echo "固定網址：https://github.com/${{ github.repository }}/releases/tag/$LATEST"
+          echo "本次備份：https://github.com/${{ github.repository }}/releases/tag/$TAG"
