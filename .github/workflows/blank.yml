@@ -14,6 +14,18 @@ jobs:
       - name: 解開專案 zip
         run: unzip -q -o "萬界打怪_原生專案_GitHub原始檔.zip"
 
+      - name: 修正 SuffixPool 的 long 轉 int
+        run: |
+          python3 - <<'PY'
+          f = "WanjieNative/app/src/main/java/com/yuanbao/wanjie/SuffixPool.java"
+          s = open(f, encoding="utf-8").read()
+          old = "new char[Math.max(BASE, p.length())]"
+          new = "new char[Math.max((int) BASE, p.length())]"
+          assert old in s, "target line not found"
+          open(f, "w", encoding="utf-8").write(s.replace(old, new, 1))
+          print("patched OK")
+          PY
+
       - name: JDK 17
         uses: actions/setup-java@v5
         with:
