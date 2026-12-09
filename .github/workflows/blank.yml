@@ -40,19 +40,19 @@ jobs:
       - name: 刪掉 runner 的隨機 debug key
         run: |
           rm -f "$HOME/.android/debug.keystore"
-          test -f WanjieNative/app/wanjie.keystore
+          test -f app/wanjie.keystore
           LC_ALL=C keytool -list -v \
-            -keystore WanjieNative/app/wanjie.keystore \
+            -keystore app/wanjie.keystore \
             -storepass android -alias androiddebugkey \
             | grep -m1 'SHA256:'
 
       # HTML 版本來就有兩份，這裡一次編出兩個 APK（包名不同，可同時裝）
       - name: 編譯兩個 APK（正常版 + 全解鎖測試版）
         run: |
-          gradle -p WanjieNative assembleNormalDebug assembleFullDebug \
+          gradle assembleNormalDebug assembleFullDebug \
             --no-daemon --stacktrace
-          ls -l WanjieNative/app/build/outputs/apk/normal/debug/
-          ls -l WanjieNative/app/build/outputs/apk/full/debug/
+          ls -l app/build/outputs/apk/normal/debug/
+          ls -l app/build/outputs/apk/full/debug/
 
       - name: 兩個 APK 都核對三方指紋
         run: |
@@ -60,7 +60,7 @@ jobs:
           test -n "$APKSIGNER"
           GOLD=E977831EA730D8CBCB12C8BC73BB72BD3BA75B3094882691AF1353AA32114553
           KEY_SHA=$(LC_ALL=C keytool -list -v \
-                -keystore WanjieNative/app/wanjie.keystore \
+                -keystore app/wanjie.keystore \
                 -storepass android -alias androiddebugkey 2>/dev/null \
                 | grep -m1 'SHA256:' | awk '{print $2}' \
                 | tr -d ':' | tr 'a-f' 'A-F')
@@ -68,7 +68,7 @@ jobs:
 
           : > apk-certs.txt
           for V in normal full; do
-            APK="WanjieNative/app/build/outputs/apk/$V/debug/app-$V-debug.apk"
+            APK="app/build/outputs/apk/$V/debug/app-$V-debug.apk"
             test -f "$APK"
             echo "=== $V ===" >> apk-certs.txt
             # 各自寫暫存檔再抓，才不會兩輪都抓到 normal 的指紋
@@ -89,8 +89,8 @@ jobs:
         with:
           name: wanjie-native-apk
           path: |
-            WanjieNative/app/build/outputs/apk/normal/debug/app-normal-debug.apk
-            WanjieNative/app/build/outputs/apk/full/debug/app-full-debug.apk
+            app/build/outputs/apk/normal/debug/app-normal-debug.apk
+            app/build/outputs/apk/full/debug/app-full-debug.apk
             apk-certs.txt
             apk-fingerprint.txt
           if-no-files-found: error
@@ -110,8 +110,8 @@ jobs:
           # 因此永遠不需要覆蓋或刪除任何舊檔
           TAG="wanjie-r${RUN}-${ATTEMPT}"
           LATEST=wanjie-latest
-          NORMAL="WanjieNative/app/build/outputs/apk/normal/debug/app-normal-debug.apk"
-          FULL="WanjieNative/app/build/outputs/apk/full/debug/app-full-debug.apk"
+          NORMAL="app/build/outputs/apk/normal/debug/app-normal-debug.apk"
+          FULL="app/build/outputs/apk/full/debug/app-full-debug.apk"
 
           # 帶 run 號的檔名 → 永不撞名、永不覆蓋、永不刪舊檔
           # 連憑證檔也帶 run 號，才不會跟上一跑同名而失敗
